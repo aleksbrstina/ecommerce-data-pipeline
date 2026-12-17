@@ -1,41 +1,60 @@
 # E-commerce Data Pipeline
 
-A cloud-based ETL pipeline built with Python, Pandas, and AWS S3 to process e-commerce data, perform data quality checks, and generate analytical datasets.
+A cloud-based batch ETL pipeline built with Python, Pandas, and Amazon S3 to process e-commerce data, perform data quality checks, and generate analytical datasets.
 
 ## Project Overview
 
-This project implements an end-to-end ETL pipeline for processing synthetic e-commerce data.
+This project implements an end-to-end batch ETL pipeline for processing synthetic e-commerce data stored in Amazon S3.
 
-The pipeline extracts raw CSV files from Amazon S3, cleans and transforms the data using Python and Pandas, validates data quality, and generates analytical datasets for reporting and business analysis.
+The pipeline extracts raw CSV files, cleans and transforms the data using Python and Pandas, validates data quality, and generates analytical datasets for reporting and business analysis.
 
-The project follows a simplified Medallion Architecture, organizing data into Raw, Processed, and Curated layers.
+The project follows a simplified **Medallion Architecture**, organizing data into three main layers: Raw, Processed, and Curated.
+
+Additionally, DuckDB is used for independent SQL-based analysis of processed data and pipeline monitoring metrics.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A["Raw CSV Files<br/>Amazon S3"] --> B["Extract<br/>Python + Boto3"]
-    B --> C["Transform & Clean<br/>Pandas"]
-    C --> D["Data Validation"]
-    D --> E["Processed Layer<br/>Amazon S3"]
-    E --> F["Join Datasets<br/>Customers + Products + Orders"]
-    F --> G["Sales Dataset"]
-    G --> H["Analytics Aggregations"]
-    H --> I["Curated Layer<br/>Amazon S3"]
-    I --> J["SQL Analysis<br/>DuckDB"]
+    subgraph S3["Amazon S3"]
+        RAW["Raw Layer<br/>Source CSV files"]
+        PROCESSED["Processed Layer<br/>Cleaned datasets and sales.csv"]
+        CURATED["Curated Layer<br/>Aggregated datasets"]
+        MONITORING["Monitoring Layer<br/>Execution metrics"]
+    end
 
-    B --> K["Logging & Monitoring"]
-    C --> K
-    D --> K
-    H --> K
-    K --> L["Execution Metrics<br/>Amazon S3"]
+    subgraph ETL["Python ETL Pipeline"]
+        EXTRACT["Extract<br/>Boto3"]
+        CLEAN["Clean and Transform<br/>Pandas"]
+        VALIDATE["Data Validation"]
+        JOIN["Join Datasets<br/>Customers, Products, Orders"]
+        AGGREGATE["Generate Aggregations<br/>Pandas"]
+    end
+
+    RAW --> EXTRACT
+    EXTRACT --> CLEAN
+    CLEAN --> VALIDATE
+    VALIDATE --> PROCESSED
+    PROCESSED --> JOIN
+    JOIN --> AGGREGATE
+    AGGREGATE --> CURATED
+
+    ETL -.-> MONITORING
+
+    subgraph ANALYSIS["Independent SQL Analysis"]
+        SQL["DuckDB SQL Analysis"]
+        MON["DuckDB Monitoring Analysis"]
+    end
+
+    PROCESSED -.-> SQL
+    MONITORING -.-> MON
 ```
 
 ### Data Layers
 
 | Layer | Description |
 |---|---|
-| Raw | Original CSV files uploaded to Amazon S3. |
+| Raw | Original source CSV files stored in Amazon S3. |
 | Processed | Cleaned and validated datasets, including the joined sales dataset. |
 | Curated | Aggregated datasets prepared for analytical queries and reporting. |
 | Monitoring | Pipeline execution metrics and processing history. |
@@ -44,10 +63,10 @@ flowchart TD
 
 - **Python** – Core programming language for implementing the ETL pipeline.
 - **Pandas** – Data cleaning, transformation, validation, joins, and aggregations.
-- **AWS S3** – Cloud object storage for raw, processed, curated, and monitoring data.
+- **Amazon S3** – Cloud object storage for raw, processed, curated, and monitoring data.
 - **Boto3** – Python SDK used to interact with Amazon S3.
-- **DuckDB** – SQL-based analysis of processed and analytical datasets.
-- **Pytest** – Automated testing of data transformations, validation, and pipeline execution.
+- **DuckDB** – Local SQL-based analysis of processed data and monitoring metrics.
+- **Pytest** – Automated testing of data transformations and pipeline execution.
 - **Logging** – Pipeline execution tracking and error reporting.
 
 ## Dataset
@@ -64,7 +83,7 @@ The orders dataset contains individual order lines. Each record includes custome
 
 ## ETL Pipeline
 
-The pipeline consists of the following stages:
+The main ETL workflow consists of the following stages:
 
 ### 1. Extract
 
@@ -73,6 +92,7 @@ Raw CSV files are read from Amazon S3 using Boto3 and loaded into Pandas DataFra
 ### 2. Data Inspection
 
 Initial data quality checks are performed to inspect:
+
 - Dataset dimensions
 - Column data types
 - Missing values
@@ -81,6 +101,7 @@ Initial data quality checks are performed to inspect:
 ### 3. Transform
 
 The raw datasets are cleaned and transformed:
+
 - Whitespace is removed from string columns.
 - Date columns are converted to datetime format.
 - Invalid dates are handled using Pandas coercion.
@@ -88,6 +109,7 @@ The raw datasets are cleaned and transformed:
 ### 4. Data Validation
 
 The pipeline performs multiple validation checks:
+
 - Missing values
 - Duplicate primary keys
 - Negative prices
@@ -109,7 +131,11 @@ The customers, products, and orders datasets are joined using their respective k
 
 A `total_amount` column is calculated:
 
-`total_amount = quantity * unit_price`
+```python
+total_amount = quantity * unit_price
+```
+
+The resulting dataset is stored as `processed/sales.csv`.
 
 ### 7. Generate Analytics
 
@@ -124,27 +150,58 @@ The pipeline generates four analytical datasets using completed and shipped orde
 
 The analytical datasets are uploaded to the Curated layer in Amazon S3.
 
-### 9. Monitoring
+## SQL Analysis with DuckDB
+
+DuckDB is used as a separate local SQL analysis engine. It is not part of the main ETL execution flow.
+
+The `sql_analysis.py` module reads the processed sales dataset from Amazon S3 and performs analytical SQL queries, including:
+
+- Total revenue
+- Revenue by product category
+- Top-selling products
+- Sales by city
+- Monthly revenue
+
+DuckDB is used locally and does not serve as an AWS data warehouse.
+
+## Pipeline Monitoring
 
 Each pipeline execution records:
+
 - Execution ID
 - Execution date
 - Pipeline status
-- Execution time
+- Execution duration
 - Number of rows read
 - Number of rows written per dataset
 
-Execution metrics are stored in Amazon S3 under the Monitoring layer.
+Execution metrics are stored as CSV files in Amazon S3 under the Monitoring layer.
+
+The `monitoring_analysis.py` module retrieves historical monitoring files and uses DuckDB to analyze execution history, statuses, durations, and processed data volumes.
+
+## Logging and Testing
+
+### Logging
+
+Python logging is used to track pipeline execution information and errors.
+
+Log files are stored locally in:
+
+`logs/pipeline.log`
+
+### Testing
+
+Pytest is used for automated testing of:
+
+- Data transformations
+- Analytical dataset generation
+- Pipeline execution
+- Main pipeline behavior
 
 ## Project Structure
 
 ```text
 ecommerce-data-pipeline/
-│
-├── data/
-│
-├── logs/
-│   └── pipeline.log
 │
 ├── src/
 │   ├── __init__.py
@@ -163,5 +220,44 @@ ecommerce-data-pipeline/
 │   ├── test_pipeline.py
 │   └── test_main.py
 │
+├── docs/
+│   └── architecture.md
+│
 ├── requirements.txt
+├── .gitignore
 └── README.md
+```
+
+**Note:** The `data/` and `logs/` directories are created or used locally during development and execution. They are not tracked in the Git repository.
+
+## Running the Project
+
+Install the required dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Configure AWS credentials locally so that Boto3 can access the S3 bucket.
+
+Run the main ETL pipeline from the project root:
+
+```bash
+python -m src.main
+```
+
+Run automated tests:
+
+```bash
+python -m pytest -v
+```
+
+## Architecture Summary
+
+The project demonstrates a batch data engineering workflow using cloud object storage, Python-based ETL processing, data validation, analytical transformations, and monitoring.
+
+The main data flow follows:
+
+**Raw S3 → Python ETL → Processed S3 → Pandas Aggregations → Curated S3**
+
+DuckDB provides an additional, independent layer for SQL analysis and monitoring.
